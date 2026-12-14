@@ -8,50 +8,52 @@ NOW = datetime(2026, 12, 14, 12, 0, tzinfo=timezone.utc)
 
 
 class AlertAdapterTests(unittest.TestCase):
-    def test_empty_valid_feed_is_clear_for_odesa_oblast(self):
-        snapshot = normalize_provider_payload({"alerts": []}, now=NOW)
-        self.assertEqual(snapshot.status, "clear")
+    def payload(self, alert=False):
+        return {
+            "state": {
+                "id": 15,
+                "name": "Одеська область",
+                "name_en": "Odesa oblast",
+                "alert": alert,
+                "changed": "2026-12-14T11:58:00+02:00",
+            },
+            "last_update": "2026-12-14T11:59:30+02:00",
+        }
+
+    def test_active_oblast_alert(self):
+        snapshot = normalize_provider_payload(self.payload(True), now=NOW)
+        self.assertEqual(snapshot.status, "active")
         self.assertEqual(snapshot.scope, "oblast")
-        self.assertEqual(snapshot.active_count, 0)
         self.assertEqual(snapshot.region, "Одеська область")
+        self.assertEqual(snapshot.active_count, 1)
+        self.assertEqual(snapshot.source_timestamp, datetime(2026, 12, 14, 9, 58, tzinfo=timezone.utc))
 
-    def test_oblast_alert_is_not_claimed_as_pivdenne_only(self):
-        snapshot = normalize_provider_payload(
-            {"alerts": [{
-                "location_oblast": "Одеська область",
-                "location_type": "oblast",
-                "updated_at": "2026-12-14T11:58:00Z",
-                "started_at": "2026-12-14T11:40:00Z",
-            }]},
-            now=NOW,
-        )
-        self.assertEqual(snapshot.status, "active")
-        self.assertEqual(snapshot.scope, "oblast")
-        self.assertEqual(snapshot.source_timestamp, datetime(2026, 12, 14, 11, 58, tzinfo=timezone.utc))
-
-    def test_partial_area_alert_is_marked_partial(self):
-        snapshot = normalize_provider_payload(
-            {"alerts": [{
-                "location_oblast": "Одеська область",
-                "location_title": "Одеський район",
-                "location_type": "raion",
-                "updated_at": "2026-12-14T11:58:00Z",
-            }]},
-            now=NOW,
-        )
-        self.assertEqual(snapshot.status, "active")
-        self.assertEqual(snapshot.scope, "partial")
-
-    def test_malformed_payload_never_becomes_clear(self):
-        with self.assertRaises(AlertSourceError):
-            normalize_provider_payload({}, now=NOW)
-
-    def test_unrelated_oblast_is_ignored(self):
-        snapshot = normalize_provider_payload(
-            {"alerts": [{"location_oblast": "Миколаївська область", "location_type": "oblast"}]},
-            now=NOW,
-        )
+    def test_no_active_alert(self):
+        snapshot = normalize_provider_payload(self.payload(False), now=NOW)
         self.assertEqual(snapshot.status, "clear")
+        self.assertEqual(snapshot.active_count, 0)
+
+    def test_unexpected_region_is_rejected(self):
+        payload = self.payload()
+        payload["state"]["id"] = 14
+        with self.assertRaises(AlertSourceError):
+            normalize_provider_payload(payload, now=NOW)
+
+    def test_missing_timestamp_is_rejected(self):
+        payload = self.payload()
+        del payload["last_update"]
+        with self.assertRaises(AlertSourceError):
+            normalize_provider_payload(payload, now=NOW)
+
+    def test_invalid_status_is_rejected(self):
+        payload = self.payload()
+        payload["state"]["alert"] = "false"
+        with self.assertRaises(AlertSourceError):
+            normalize_provider_payload(payload, now=NOW)
+
+    def test_wrong_payload_is_rejected(self):
+        with self.assertRaises(AlertSourceError):
+            normalize_provider_payload({"alerts": []}, now=NOW)
 
 
 if __name__ == "__main__":

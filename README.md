@@ -1,6 +1,6 @@
 # ТривогаBot UA
 
-Telegram bot for supplementary public information in Pivdenne, Odesa Oblast: verified air-alert status updates, DTEK outage schedule posts for queues 3.2 and 5.1, and administrator-controlled channel/group publishing.
+Telegram bot for supplementary public information in Pivdenne, Odesa Oblast: oblast-level air-alert status updates from alerts.com.ua, DTEK outage schedule posts for queues 3.2 and 5.1, and administrator-controlled channel/group publishing.
 
 > Safety: this bot is not an official warning system and must never replace official alerts. It must show source timestamps and mark unavailable or stale data as unknown. It must not infer threat direction, proximity, or time-to-impact.
 
@@ -8,9 +8,9 @@ Telegram bot for supplementary public information in Pivdenne, Odesa Oblast: ver
 - Aiogram 3 bot with private-chat administrator workflow.
 - Multiple channel/group destinations registered with `/addchat CHAT_ID`.
 - Manual text publishing with a publication audit trail.
-- Alerts.in.ua active-alert polling for Odesa Oblast. State changes are posted as new messages to enabled destinations.
-- Source errors are recorded as health failures and never converted into an all-clear.
-- Oblast-wide alerts are distinguished from partial raion/community records; the bot never claims an oblast-level result is a Pivdenne-only status.
+- alerts.com.ua Odesa Oblast status polling. State changes are posted as new messages to enabled destinations.
+- Source errors and stale provider timestamps are never converted into an all-clear.
+- The provider supplies oblast-level states only; the bot never claims an oblast-level result is a Pivdenne-only status.
 - SQLite persistence, health history, basic publication statistics.
 - Electricity message formatting and outage-duration calculation for queues 3.2 and 5.1.
 
@@ -21,11 +21,11 @@ Telegram bot for supplementary public information in Pivdenne, Odesa Oblast: ver
 ## Quick start
 
 1. Use Python 3.11+.
-2. Copy `.env.example` to `.env` and set `BOT_TOKEN`, `ADMIN_IDS`, and (for alert monitoring) `ALERTS_API_TOKEN`.
+2. Copy `.env.example` to `.env` and set `BOT_TOKEN`, `ADMIN_IDS`, and (for alert monitoring) `ALERTS_COM_UA_API_KEY`.
 3. Install: `python -m pip install -r requirements.txt`.
 4. Run: `python main.py`.
 
-The Alerts.in.ua token must be requested from its provider and kept secret. Polling is limited to at least once per minute. If the token is absent, automatic alert publishing remains disabled while manual bot functions continue to work.
+The alerts.com.ua API key must be obtained from its provider and kept secret. The integration calls `GET https://alerts.com.ua/api/states/15` with the `X-API-Key` header. Polling is limited to at least once per minute. If the key is absent, automatic alert publishing remains disabled while manual bot functions continue to work.
 
 ## Commands
 - `/start` — administrator menu.
@@ -35,14 +35,14 @@ The Alerts.in.ua token must be requested from its provider and kept secret. Poll
 
 ## Data integrity
 - Unknown source state is not treated as an all-clear.
-- Provider errors do not trigger status announcements.
-- Source timestamps and local receipt timestamps are stored separately.
+- Provider errors and stale data do not trigger status announcements.
+- Provider timestamps and local receipt timestamps are stored separately.
 - State changes create new posts; previous posts are not edited or deleted.
 - Manual posts are recorded separately from automatic alert posts.
-- Alerts.in.ua is supplementary information, not a critical-infrastructure dependency.
+- alerts.com.ua is an unofficial supplementary information source, not a critical-infrastructure dependency.
 
-## Official references
-- Alerts.in.ua API documentation: https://devs.alerts.in.ua/wsdl
+## References
+- alerts.com.ua API description: https://raid.fly.dev/
 - DTEK Odesa schedules: https://www.dtek-oem.com.ua/ua/shutdowns
 
 ## License

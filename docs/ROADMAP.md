@@ -3,9 +3,9 @@
 ## Implemented
 - Aiogram 3 bot, administrator allow-list, SQLite persistence, and manual channel/group publishing.
 - Destination registration and publication audit records.
-- Alerts.in.ua active-alert adapter for Odesa Oblast, with strict payload validation.
-- Automatic polling, state-change announcements, source-health records, and no false all-clear on API errors.
-- Explicit distinction between oblast-wide and partial raion/community alert records.
+- alerts.com.ua API adapter for the Odesa Oblast status endpoint (state ID 15), with strict payload and timestamp validation.
+- Automatic polling, state-change announcements, source-health records, and no false all-clear on API errors or stale source data.
+- Explicit oblast-only scope; no claim of a Pivdenne-specific status.
 - Electricity schedule formatter and duration calculation for queues 3.2 and 5.1.
 
 ## Remaining
@@ -14,4 +14,4 @@
 3. Add full admin workflows, backups, deployment files, and operational monitoring.
 4. Expand integration tests and verify the bot against a real Telegram test channel.
 
-All automated public-safety posts must include source attribution and timestamps. Unknown is not equivalent to safe/all-clear. Alerts.in.ua is supplementary information and must never be used as critical infrastructure or replace official warning systems.
+All automated public-safety posts must include source attribution and timestamps. Unknown is not equivalent to safe/all-clear. alerts.com.ua is an unofficial supplementary information source and must never replace official warning systems.
