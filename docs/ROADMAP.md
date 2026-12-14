@@ -1,9 +1,17 @@
 # Roadmap
 
-1. Core bot, admin authorization, SQLite, and manual channel/group publishing.
-2. Destination management and audit log.
-3. Verified air-alert API adapter with freshness checks and region-level scope limitations.
-4. DTEK schedule integration only through a documented, permitted source; queues 3.2 and 5.1; calculate durations and publish a new message for each changed schedule.
-5. Monitoring, statistics, backups, and deployment.
+## Implemented
+- Aiogram 3 bot, administrator allow-list, SQLite persistence, and manual channel/group publishing.
+- Destination registration and publication audit records.
+- Alerts.in.ua active-alert adapter for Odesa Oblast, with strict payload validation.
+- Automatic polling, state-change announcements, source-health records, and no false all-clear on API errors.
+- Explicit distinction between oblast-wide and partial raion/community alert records.
+- Electricity schedule formatter and duration calculation for queues 3.2 and 5.1.
 
-All automated public-safety posts must include source attribution and timestamps. Unknown is not equivalent to safe/all-clear.
+## Remaining
+1. Add destination enable/disable and per-destination event subscriptions.
+2. Add a documented, permitted DTEK machine-readable schedule source before enabling automatic schedule posts.
+3. Add full admin workflows, backups, deployment files, and operational monitoring.
+4. Expand integration tests and verify the bot against a real Telegram test channel.
+
+All automated public-safety posts must include source attribution and timestamps. Unknown is not equivalent to safe/all-clear. Alerts.in.ua is supplementary information and must never be used as critical infrastructure or replace official warning systems.

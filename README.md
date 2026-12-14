@@ -4,36 +4,46 @@ Telegram bot for supplementary public information in Pivdenne, Odesa Oblast: ver
 
 > Safety: this bot is not an official warning system and must never replace official alerts. It must show source timestamps and mark unavailable or stale data as unknown. It must not infer threat direction, proximity, or time-to-impact.
 
-## Features planned
+## Implemented
+- Aiogram 3 bot with private-chat administrator workflow.
+- Multiple channel/group destinations registered with `/addchat CHAT_ID`.
+- Manual text publishing with a publication audit trail.
+- Alerts.in.ua active-alert polling for Odesa Oblast. State changes are posted as new messages to enabled destinations.
+- Source errors are recorded as health failures and never converted into an all-clear.
+- Oblast-wide alerts are distinguished from partial raion/community records; the bot never claims an oblast-level result is a Pivdenne-only status.
+- SQLite persistence, health history, basic publication statistics.
+- Electricity message formatting and outage-duration calculation for queues 3.2 and 5.1.
 
-- Aiogram 3 Telegram bot with private-chat administrator workflow.
-- Multiple channel/group destinations with per-destination configuration.
-- Air-alert source adapter with stale-data protection and event deduplication.
-- DTEK schedule adapter boundary; no unofficial scraping or fabricated schedules. Enable only after a documented, permitted data source is configured.
-- New Telegram post for every changed electricity schedule; previous posts remain untouched.
-- Electricity message format in Ukrainian, including calculated outage duration for queues 3.2 and 5.1.
-- SQLite persistence, publication history, health checks, and statistics.
+## Not yet enabled
+- Automatic DTEK schedule retrieval. The official DTEK site describes schedules and its official Telegram/Viber bots, but this repository does not yet have a documented, permitted machine-readable integration. The bot therefore does not scrape or invent schedules.
+- Destination subscriptions, complete admin settings, backups, and production deployment.
 
 ## Quick start
 
 1. Use Python 3.11+.
-2. Copy `.env.example` to `.env` and set credentials.
+2. Copy `.env.example` to `.env` and set `BOT_TOKEN`, `ADMIN_IDS`, and (for alert monitoring) `ALERTS_API_TOKEN`.
 3. Install: `python -m pip install -r requirements.txt`.
 4. Run: `python main.py`.
 
-The bot starts in safe/degraded mode when external data credentials are absent. Manual publishing and basic administration can be tested independently. Add the bot as an administrator to each destination with permission to post messages.
+The Alerts.in.ua token must be requested from its provider and kept secret. Polling is limited to at least once per minute. If the token is absent, automatic alert publishing remains disabled while manual bot functions continue to work.
 
-## Configuration
-
-See `.env.example`. Never commit `.env`, bot tokens, API keys, or administrator secrets.
+## Commands
+- `/start` — administrator menu.
+- `/addchat CHAT_ID` — register a channel or group where the bot is an administrator.
+- `/status` — show the last saved Odesa Oblast source state and timestamp.
+- `/cancel` — cancel manual publishing.
 
 ## Data integrity
-
 - Unknown source state is not treated as an all-clear.
-- Stale or unavailable source data is clearly marked and is not published as current status.
-- Event timestamps from the source and receipt timestamps are stored separately.
-- Schedule changes create new posts; existing posts are not edited or deleted.
-- Manual posts are visually and logically separate from official-source alert notifications.
+- Provider errors do not trigger status announcements.
+- Source timestamps and local receipt timestamps are stored separately.
+- State changes create new posts; previous posts are not edited or deleted.
+- Manual posts are recorded separately from automatic alert posts.
+- Alerts.in.ua is supplementary information, not a critical-infrastructure dependency.
+
+## Official references
+- Alerts.in.ua API documentation: https://devs.alerts.in.ua/wsdl
+- DTEK Odesa schedules: https://www.dtek-oem.com.ua/ua/shutdowns
 
 ## License
 
