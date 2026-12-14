@@ -1,17 +1,22 @@
 import asyncio
 import logging
+from datetime import datetime, timezone
+
 from aiogram import Bot, Dispatcher
 from aiogram.filters import Command, CommandStart
 from aiogram.types import Message, CallbackQuery
 from aiogram.fsm.state import StatesGroup, State
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.storage.memory import MemoryStorage
+
 from config import settings
 from db import init_db, connect
 from keyboards import main_menu, destination_keyboard
+from services.alerts import AlertSourceError, fetch_odessa_snapshot
 
 logging.basicConfig(level=getattr(logging, settings.log_level, logging.INFO), format='%(asctime)s %(levelname)s %(name)s: %(message)s')
 log = logging.getLogger('trivogabot')
+
 
 class PublishFlow(StatesGroup):
     waiting_text = State()
@@ -20,18 +25,36 @@ class PublishFlow(StatesGroup):
 def is_admin(user_id: int) -> bool:
     return user_id in settings.admin_ids
 
+
 async def cmd_start(message: Message):
     if not is_admin(message.from_user.id):
         await message.answer('ТривогаBot UA працює. Адміністративні функції доступні лише авторизованим адміністраторам.')
         return
     await message.answer('🚨 ТривогаBot UA\nПанель адміністратора', reply_markup=main_menu())
 
+
 async def cmd_status(message: Message):
-    await message.answer('ℹ️ Статус джерел буде показано лише після налаштування та перевірки API. Невідомий статус не означає відбій.')
+    async with await connect() as db:
+        cur = await db.execute("SELECT state, source_time, updated_at FROM source_state WHERE source_key='alerts:odesa'")
+        row = await cur.fetchone()
+    if not row:
+        await message.answer('ℹ️ Статус Одеської області ще не отримано. Невідомий стан не означає відбій.')
+        return
+    state, source_time, updated_at = row
+    label = 'активні повідомлення про тривогу' if state.startswith('active:') else 'активних повідомлень про тривогу не знайдено'
+    await message.answer(
+        f'ℹ️ Одеська область: {label}.\n'
+        f'Масштаб: {state.split(":")[1]}.\n'
+        f'Остання перевірка: {updated_at} UTC.\n'
+        f'Час джерела: {source_time or "не вказано"}.\n'
+        'Це не статус конкретно міста Південне. Для безпеки орієнтуйтеся на офіційні сповіщення.'
+    )
+
 
 async def cb_publish_start(callback: CallbackQuery):
     if not is_admin(callback.from_user.id):
-        await callback.answer('Недостатньо прав', show_alert=True); return
+        await callback.answer('Недостатньо прав', show_alert=True)
+        return
     async with await connect() as db:
         cur = await db.execute('SELECT chat_id,title FROM destinations WHERE enabled=1 ORDER BY title')
         rows = await cur.fetchall()
@@ -41,55 +64,77 @@ async def cb_publish_start(callback: CallbackQuery):
         await callback.message.answer('Оберіть канал або групу:', reply_markup=destination_keyboard(rows))
     await callback.answer()
 
+
 async def cb_publish_to(callback: CallbackQuery, state: FSMContext):
     if not is_admin(callback.from_user.id):
-        await callback.answer('Недостатньо прав', show_alert=True); return
+        await callback.answer('Недостатньо прав', show_alert=True)
+        return
     chat_id = int(callback.data.split(':')[-1])
     await state.update_data(chat_id=chat_id)
     await state.set_state(PublishFlow.waiting_text)
     await callback.message.answer('✏️ Надішліть текст повідомлення. Для скасування напишіть /cancel.')
     await callback.answer()
 
+
 async def receive_publish_text(message: Message, state: FSMContext, bot: Bot):
     if not is_admin(message.from_user.id):
-        await state.clear(); return
+        await state.clear()
+        return
     data = await state.get_data()
     chat_id = data.get('chat_id')
     if not chat_id:
-        await state.clear(); await message.answer('Сесію публікації втрачено. Почніть знову через /start.'); return
+        await state.clear()
+        await message.answer('Сесію публікації втрачено. Почніть знову через /start.')
+        return
+    if not message.text:
+        await message.answer('Поки що ручна публікація приймає текстові повідомлення. Надішліть текст або /cancel.')
+        return
     try:
-        sent = await bot.send_message(chat_id, message.text or '', parse_mode='HTML', disable_web_page_preview=False)
+        sent = await bot.send_message(chat_id, message.text, parse_mode='HTML', disable_web_page_preview=False)
         async with await connect() as db:
-            await db.execute('INSERT INTO publications(admin_id,chat_id,message_id,kind,body) VALUES(?,?,?,?,?)', (message.from_user.id, chat_id, sent.message_id, 'manual', message.text or ''))
+            await db.execute(
+                'INSERT INTO publications(admin_id,chat_id,message_id,kind,body) VALUES(?,?,?,?,?)',
+                (message.from_user.id, chat_id, sent.message_id, 'manual', message.text)
+            )
             await db.commit()
         await message.answer('✅ Повідомлення опубліковано від імені ТривогаBot UA.')
     except Exception as exc:
         log.exception('Manual publication failed')
-        await message.answer(f'Не вдалося опублікувати. Перевірте права бота та ID призначення. Деталі записані в журнал: {type(exc).__name__}.')
+        await message.answer(f'Не вдалося опублікувати. Перевірте права бота та ID призначення. Деталі: {type(exc).__name__}.')
     await state.clear()
+
 
 async def cmd_addchat(message: Message, bot: Bot):
     if not is_admin(message.from_user.id):
         return
     parts = (message.text or '').split(maxsplit=1)
     if len(parts) != 2:
-        await message.answer('Використання: /addchat <chat_id>'); return
+        await message.answer('Використання: /addchat <chat_id>')
+        return
     try:
         chat_id = int(parts[1])
         chat = await bot.get_chat(chat_id)
         me = await bot.get_me()
         member = await bot.get_chat_member(chat_id, me.id)
         if member.status not in ('administrator', 'creator'):
-            await message.answer('Спочатку надайте боту права адміністратора в цьому каналі або групі.'); return
+            await message.answer('Спочатку надайте боту права адміністратора в цьому каналі або групі.')
+            return
         async with await connect() as db:
-            await db.execute('INSERT OR REPLACE INTO destinations(chat_id,title,chat_type,enabled) VALUES(?,?,?,1)', (chat_id, chat.title or str(chat_id), chat.type))
+            await db.execute(
+                'INSERT OR REPLACE INTO destinations(chat_id,title,chat_type,enabled) VALUES(?,?,?,1)',
+                (chat_id, chat.title or str(chat_id), chat.type)
+            )
             await db.commit()
         await message.answer(f'✅ Додано: {chat.title or chat_id}')
     except Exception as exc:
+        log.exception('Could not add destination')
         await message.answer(f'Не вдалося додати призначення: {type(exc).__name__}. Перевірте chat_id і права бота.')
 
+
 async def cmd_cancel(message: Message, state: FSMContext):
-    await state.clear(); await message.answer('Публікацію скасовано.')
+    await state.clear()
+    await message.answer('Публікацію скасовано.')
+
 
 async def cb_misc(callback: CallbackQuery):
     if callback.data == 'pub:cancel':
@@ -100,15 +145,97 @@ async def cb_misc(callback: CallbackQuery):
             rows = await cur.fetchall()
         await callback.message.answer('📡 Підключені призначення:\n' + ('\n'.join(f'• {r["title"]} — {r["chat_id"]}' for r in rows) if rows else 'Поки немає.'))
     elif callback.data == 'power:info':
-        await callback.message.answer('⚡ Графіки ДТЕК 3.2 та 5.1: інтеграцію буде активовано після підключення перевіреного джерела. Бот не публікує вигадані або застарілі графіки.')
+        await callback.message.answer('⚡ Графіки ДТЕК 3.2 та 5.1 поки не підключені до підтвердженого машинного джерела. Бот не публікує вигадані або застарілі графіки. Офіційна перевірка: https://www.dtek-oem.com.ua/ua/shutdowns')
     elif callback.data == 'stats':
         async with await connect() as db:
             cur = await db.execute('SELECT COUNT(*) FROM publications')
             count = (await cur.fetchone())[0]
         await callback.message.answer(f'📊 Усього публікацій: {count}')
     elif callback.data == 'health':
-        await callback.message.answer('🩺 Бот запущений. Стан зовнішніх джерел: не налаштовано або не перевірено.')
+        async with await connect() as db:
+            cur = await db.execute('SELECT component,status,details,checked_at FROM health_checks ORDER BY id DESC LIMIT 8')
+            rows = await cur.fetchall()
+        lines = [f'• {r["component"]}: {r["status"]} ({r["checked_at"]})' for r in rows]
+        await callback.message.answer('🩺 Стан системи:\n' + ('\n'.join(lines) if lines else 'Перевірки ще не виконувалися.'))
     await callback.answer()
+
+
+def alert_message(snapshot) -> str:
+    if snapshot.status == 'clear':
+        headline = '🟢 Активних повідомлень про повітряну тривогу в Одеській області не знайдено.'
+    elif snapshot.scope == 'oblast':
+        headline = '🔴 В Одеській області є активне повідомлення про повітряну тривогу.'
+    else:
+        headline = '🟠 В окремих районах або громадах Одеської області є активні повідомлення про повітряну тривогу.'
+    return (
+        f'{headline}\n\n'
+        f'📍 Масштаб даних: {snapshot.region}. Це не підтверджує окремий статус міста Південне.\n'
+        f'🕒 Час джерела: {snapshot.source_timestamp:%d.%m.%Y %H:%M:%S} UTC\n'
+        'Джерело: Alerts.in.ua\n'
+        '⚠️ Додаткове інформаційне повідомлення. Не замінює офіційні сигнали повітряної тривоги.'
+    )
+
+
+async def alert_monitor(bot: Bot):
+    """Poll at a conservative interval; never convert API errors into an all-clear."""
+    if not settings.alerts_api_token:
+        log.warning('ALERTS_API_TOKEN is empty; automatic alert publishing is disabled')
+        return
+    while True:
+        try:
+            snapshot = await fetch_odessa_snapshot(settings.alerts_api_token)
+            if not snapshot.is_fresh:
+                raise AlertSourceError('Provider snapshot is stale')
+            new_state = snapshot.state_key
+            async with await connect() as db:
+                cur = await db.execute("SELECT state FROM source_state WHERE source_key='alerts:odesa'")
+                previous = await cur.fetchone()
+                await db.execute(
+                    "INSERT INTO source_state(source_key,state,source_time,updated_at) VALUES('alerts:odesa',?,?,CURRENT_TIMESTAMP) "
+                    "ON CONFLICT(source_key) DO UPDATE SET state=excluded.state,source_time=excluded.source_time,updated_at=CURRENT_TIMESTAMP",
+                    (new_state, snapshot.source_timestamp.isoformat())
+                )
+                await db.execute(
+                    "INSERT INTO health_checks(component,status,details) VALUES('alerts.in.ua','ok',?)",
+                    (f'{snapshot.region}; {snapshot.status}; scope={snapshot.scope}; records={snapshot.active_count}',)
+                )
+                await db.commit()
+            if previous is None:
+                log.info('Initial alerts.in.ua state stored; no transition announcement sent')
+            elif previous['state'] != new_state:
+                text = alert_message(snapshot)
+                async with await connect() as db:
+                    cur = await db.execute('SELECT chat_id FROM destinations WHERE enabled=1')
+                    destinations = await cur.fetchall()
+                for destination in destinations:
+                    try:
+                        sent = await bot.send_message(destination['chat_id'], text)
+                        async with await connect() as db:
+                            await db.execute(
+                                'INSERT INTO publications(admin_id,chat_id,message_id,kind,body) VALUES(?,?,?,?,?)',
+                                (0, destination['chat_id'], sent.message_id, 'alert_auto', text)
+                            )
+                            await db.commit()
+                    except Exception:
+                        log.exception('Alert post failed for destination %s', destination['chat_id'])
+                async with await connect() as db:
+                    await db.execute(
+                        'INSERT OR IGNORE INTO source_events(event_key,region,status,source_time) VALUES(?,?,?,?)',
+                        (f'odesa:{new_state}:{snapshot.source_timestamp.isoformat()}', snapshot.region, new_state, snapshot.source_timestamp.isoformat())
+                    )
+                    await db.commit()
+        except AlertSourceError as exc:
+            log.error('Alert source unavailable; no status message will be published: %s', exc)
+            async with await connect() as db:
+                await db.execute(
+                    "INSERT INTO health_checks(component,status,details) VALUES('alerts.in.ua','error',?)",
+                    (str(exc),)
+                )
+                await db.commit()
+        except Exception:
+            log.exception('Unexpected alert monitor failure')
+        await asyncio.sleep(max(60, settings.poll_interval_seconds))
+
 
 async def main():
     if not settings.bot_token:
@@ -124,11 +251,18 @@ async def main():
     dp.callback_query.register(cb_publish_start, lambda c: c.data == 'pub:start')
     dp.callback_query.register(cb_publish_to, lambda c: c.data.startswith('pub:to:'))
     dp.callback_query.register(cb_misc)
+    monitor_task = asyncio.create_task(alert_monitor(bot), name='alert-monitor')
     log.info('ТривогаBot UA started')
     try:
         await dp.start_polling(bot)
     finally:
+        monitor_task.cancel()
+        try:
+            await monitor_task
+        except asyncio.CancelledError:
+            pass
         await bot.session.close()
+
 
 if __name__ == '__main__':
     asyncio.run(main())

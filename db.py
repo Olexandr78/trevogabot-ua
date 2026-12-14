@@ -26,6 +26,12 @@ CREATE TABLE IF NOT EXISTS source_events (
   source_time TEXT,
   received_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
+CREATE TABLE IF NOT EXISTS source_state (
+  source_key TEXT PRIMARY KEY,
+  state TEXT NOT NULL,
+  source_time TEXT,
+  updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
 CREATE TABLE IF NOT EXISTS schedule_snapshots (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   queue TEXT NOT NULL,
