@@ -200,9 +200,11 @@ async def alert_monitor(bot: Bot):
                     (f'{snapshot.region}; {snapshot.status}; scope={snapshot.scope}; records={snapshot.active_count}',)
                 )
                 await db.commit()
+            announce = snapshot.status == 'active' and previous is None
+            announce = announce or (previous is not None and previous['state'] != new_state)
             if previous is None:
-                log.info('Initial alerts.in.ua state stored; no transition announcement sent')
-            elif previous['state'] != new_state:
+                log.info('Initial alerts.in.ua state stored')
+            if announce:
                 text = alert_message(snapshot)
                 async with await connect() as db:
                     cur = await db.execute('SELECT chat_id FROM destinations WHERE enabled=1')
