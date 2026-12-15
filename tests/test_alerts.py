@@ -1,6 +1,5 @@
+import unittest
 from datetime import datetime, timezone
-
-import pytest
 
 from services.alerts import AlertSourceError, normalize_provider_payload
 
@@ -19,48 +18,47 @@ def alert(*, oblast="Одеська область", alert_type="air_raid", loca
     }
 
 
-def test_active_air_raid_in_odesa_oblast():
-    snapshot = normalize_provider_payload({"alerts": [alert()]}, now=NOW)
-    assert snapshot.status == "active"
-    assert snapshot.scope == "oblast"
-    assert snapshot.active_count == 1
-    assert snapshot.region == "Одеська область"
+class AlertAdapterTests(unittest.TestCase):
+    def test_active_air_raid_in_odesa_oblast(self):
+        snapshot = normalize_provider_payload({"alerts": [alert()]}, now=NOW)
+        self.assertEqual(snapshot.status, "active")
+        self.assertEqual(snapshot.scope, "oblast")
+        self.assertEqual(snapshot.active_count, 1)
+        self.assertEqual(snapshot.region, "Одеська область")
+
+    def test_empty_feed_is_clear_for_odesa_oblast(self):
+        snapshot = normalize_provider_payload({"alerts": []}, now=NOW)
+        self.assertEqual(snapshot.status, "clear")
+        self.assertEqual(snapshot.scope, "oblast")
+        self.assertEqual(snapshot.active_count, 0)
+
+    def test_other_oblast_is_ignored(self):
+        snapshot = normalize_provider_payload(
+            {"alerts": [alert(oblast="Миколаївська область")]}, now=NOW
+        )
+        self.assertEqual(snapshot.status, "clear")
+
+    def test_non_air_raid_threat_is_not_mislabeled_as_air_raid(self):
+        snapshot = normalize_provider_payload(
+            {"alerts": [alert(alert_type="artillery_shelling")]}, now=NOW
+        )
+        self.assertEqual(snapshot.status, "clear")
+
+    def test_partial_alert_is_not_claimed_as_oblast_wide(self):
+        snapshot = normalize_provider_payload(
+            {"alerts": [alert(location_type="hromada")]}, now=NOW
+        )
+        self.assertEqual(snapshot.status, "active")
+        self.assertEqual(snapshot.scope, "partial")
+
+    def test_malformed_payload_never_becomes_clear(self):
+        with self.assertRaises(AlertSourceError):
+            normalize_provider_payload({}, now=NOW)
+
+    def test_malformed_record_never_becomes_clear(self):
+        with self.assertRaises(AlertSourceError):
+            normalize_provider_payload({"alerts": ["bad-record"]}, now=NOW)
 
 
-def test_empty_feed_is_clear_for_odesa_oblast():
-    snapshot = normalize_provider_payload({"alerts": []}, now=NOW)
-    assert snapshot.status == "clear"
-    assert snapshot.scope == "oblast"
-    assert snapshot.active_count == 0
-
-
-def test_other_oblast_is_ignored():
-    snapshot = normalize_provider_payload(
-        {"alerts": [alert(oblast="Миколаївська область")]}, now=NOW
-    )
-    assert snapshot.status == "clear"
-
-
-def test_non_air_raid_threat_is_not_mislabeled_as_air_raid():
-    snapshot = normalize_provider_payload(
-        {"alerts": [alert(alert_type="artillery_shelling")]}, now=NOW
-    )
-    assert snapshot.status == "clear"
-
-
-def test_partial_alert_is_not_claimed_as_oblast_wide():
-    snapshot = normalize_provider_payload(
-        {"alerts": [alert(location_type="hromada")]}, now=NOW
-    )
-    assert snapshot.status == "active"
-    assert snapshot.scope == "partial"
-
-
-def test_malformed_payload_never_becomes_clear():
-    with pytest.raises(AlertSourceError):
-        normalize_provider_payload({}, now=NOW)
-
-
-def test_malformed_record_never_becomes_clear():
-    with pytest.raises(AlertSourceError):
-        normalize_provider_payload({"alerts": ["bad-record"]}, now=NOW)
+if __name__ == "__main__":
+    unittest.main()
