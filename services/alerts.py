@@ -1,4 +1,4 @@
-"""alerts.com.ua integration for oblast-level air-alert status."""
+"""Alerts.in.ua integration with explicit oblast-level scope and fail-closed parsing."""
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -7,9 +7,8 @@ from typing import Any
 
 import aiohttp
 
-API_URL = "https://alerts.com.ua/api/states/15"
+API_URL = "https://api.alerts.in.ua/v1/alerts/active.json"
 ODESA_OBLAST = "Одеська область"
-ODESA_STATE_ID = 15
 
 
 class AlertSourceError(RuntimeError):
@@ -24,11 +23,10 @@ class AlertSnapshot:
     source_timestamp: datetime
     received_timestamp: datetime
     active_count: int
-    provider_timestamp: datetime
 
     @property
     def is_fresh(self) -> bool:
-        age = (datetime.now(timezone.utc) - self.provider_timestamp).total_seconds()
+        age = (datetime.now(timezone.utc) - self.received_timestamp).total_seconds()
         return 0 <= age <= 300
 
     @property
@@ -49,51 +47,68 @@ def _parse_timestamp(value: Any) -> datetime | None:
 
 
 def normalize_provider_payload(payload: dict[str, Any], *, now: datetime | None = None) -> AlertSnapshot:
-    """Validate alerts.com.ua's /api/states/15 response.
+    """Normalize a successful /v1/alerts/active.json response for Odesa Oblast.
 
-    The provider documents state IDs for oblasts only. Odesa Oblast is ID 15.
-    This adapter does not infer a separate Pivdenne status.
+    The provider's active-alert feed is authoritative only for its documented
+    administrative location fields. This adapter never claims a Pivdenne-only status.
+    An empty, valid alerts list means no active alert records for Odesa Oblast at fetch
+    time; malformed or missing data raises instead of becoming an all-clear.
     """
-    if not isinstance(payload, dict):
-        raise AlertSourceError("Provider response is not a JSON object")
-    state = payload.get("state")
-    if not isinstance(state, dict):
-        raise AlertSourceError("Provider response has no valid 'state' object")
-    if state.get("id") != ODESA_STATE_ID or state.get("name") != ODESA_OBLAST:
-        raise AlertSourceError("Provider returned an unexpected region")
-    if not isinstance(state.get("alert"), bool):
-        raise AlertSourceError("Provider returned an invalid alert status")
+    if not isinstance(payload, dict) or not isinstance(payload.get("alerts"), list):
+        raise AlertSourceError("Provider response has no valid 'alerts' list")
 
-    provider_time = _parse_timestamp(payload.get("last_update"))
-    changed_time = _parse_timestamp(state.get("changed"))
-    if provider_time is None or changed_time is None:
-        raise AlertSourceError("Provider response is missing valid timestamps")
+    matching: list[dict[str, Any]] = []
+    for item in payload["alerts"]:
+        if not isinstance(item, dict):
+            raise AlertSourceError("Provider returned a malformed alert record")
+        oblast = item.get("location_oblast")
+        title = item.get("location_title")
+        alert_type = item.get("alert_type")
+        if (oblast == ODESA_OBLAST or title == ODESA_OBLAST) and alert_type == "air_raid":
+            matching.append(item)
+
     received = (now or datetime.now(timezone.utc)).astimezone(timezone.utc)
+    timestamps = [
+        stamp
+        for item in matching
+        for stamp in (_parse_timestamp(item.get("updated_at")), _parse_timestamp(item.get("started_at")))
+        if stamp is not None
+    ]
+    source_time = max(timestamps) if timestamps else received
+
+    if matching:
+        # The active-alert feed can contain oblast, raion, or hromada records.
+        # Do not present these as a Pivdenne-specific warning.
+        broad = any(item.get("location_type") == "oblast" for item in matching)
+        scope = "oblast" if broad else "partial"
+        status = "active"
+    else:
+        scope = "oblast"
+        status = "clear"
 
     return AlertSnapshot(
         region=ODESA_OBLAST,
-        status="active" if state["alert"] else "clear",
-        scope="oblast",
-        source_timestamp=changed_time,
+        status=status,
+        scope=scope,
+        source_timestamp=source_time,
         received_timestamp=received,
-        active_count=1 if state["alert"] else 0,
-        provider_timestamp=provider_time,
+        active_count=len(matching),
     )
 
 
-async def fetch_odessa_snapshot(api_key: str, *, timeout_seconds: int = 15) -> AlertSnapshot:
-    if not api_key.strip():
-        raise AlertSourceError("ALERTS_COM_UA_API_KEY is not configured")
+async def fetch_odessa_snapshot(token: str, *, timeout_seconds: int = 15) -> AlertSnapshot:
+    if not token.strip():
+        raise AlertSourceError("ALERTS_API_TOKEN is not configured")
     timeout = aiohttp.ClientTimeout(total=timeout_seconds)
-    headers = {"X-API-Key": api_key.strip(), "Accept": "application/json"}
+    headers = {"Authorization": f"Bearer {token.strip()}", "Accept": "application/json"}
     try:
         async with aiohttp.ClientSession(timeout=timeout) as session:
             async with session.get(API_URL, headers=headers) as response:
                 if response.status != 200:
-                    raise AlertSourceError(f"alerts.com.ua returned HTTP {response.status}")
+                    raise AlertSourceError(f"Alerts.in.ua returned HTTP {response.status}")
                 payload = await response.json(content_type=None)
     except AlertSourceError:
         raise
     except (aiohttp.ClientError, TimeoutError, ValueError) as exc:
-        raise AlertSourceError(f"alerts.com.ua request failed: {type(exc).__name__}") from exc
+        raise AlertSourceError(f"Alerts.in.ua request failed: {type(exc).__name__}") from exc
     return normalize_provider_payload(payload)

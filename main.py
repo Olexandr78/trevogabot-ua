@@ -171,7 +171,7 @@ def alert_message(snapshot) -> str:
         f'{headline}\n\n'
         f'📍 Масштаб даних: {snapshot.region}. Це не підтверджує окремий статус міста Південне.\n'
         f'🕒 Час джерела: {snapshot.source_timestamp:%d.%m.%Y %H:%M:%S} UTC\n'
-        'Джерело: alerts.com.ua\n'
+        'Джерело: Alerts.in.ua\n'
         '⚠️ Додаткове інформаційне повідомлення. Не замінює офіційні сигнали повітряної тривоги.'
     )
 
@@ -196,15 +196,13 @@ async def alert_monitor(bot: Bot):
                     (new_state, snapshot.source_timestamp.isoformat())
                 )
                 await db.execute(
-                    "INSERT INTO health_checks(component,status,details) VALUES('alerts.com.ua','ok',?)",
+                    "INSERT INTO health_checks(component,status,details) VALUES('alerts.in.ua','ok',?)",
                     (f'{snapshot.region}; {snapshot.status}; scope={snapshot.scope}; records={snapshot.active_count}',)
                 )
                 await db.commit()
-            announce = snapshot.status == 'active' and previous is None
-            announce = announce or (previous is not None and previous['state'] != new_state)
             if previous is None:
-                log.info('Initial alerts.com.ua state stored')
-            if announce:
+                log.info('Initial alerts.in.ua state stored; no transition announcement sent')
+            elif previous['state'] != new_state:
                 text = alert_message(snapshot)
                 async with await connect() as db:
                     cur = await db.execute('SELECT chat_id FROM destinations WHERE enabled=1')
@@ -230,7 +228,7 @@ async def alert_monitor(bot: Bot):
             log.error('Alert source unavailable; no status message will be published: %s', exc)
             async with await connect() as db:
                 await db.execute(
-                    "INSERT INTO health_checks(component,status,details) VALUES('alerts.com.ua','error',?)",
+                    "INSERT INTO health_checks(component,status,details) VALUES('alerts.in.ua','error',?)",
                     (str(exc),)
                 )
                 await db.commit()
