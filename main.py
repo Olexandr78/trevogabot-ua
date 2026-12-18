@@ -265,6 +265,15 @@ async def main():
     if not settings.bot_token:
         raise RuntimeError('BOT_TOKEN is missing. Copy .env.example to .env and set BOT_TOKEN.')
     await init_db()
+    # GitHub-hosted runners are temporary, so seed destinations from the repository secret.
+    if settings.destination_chat_ids:
+        async with await connect() as db:
+            for chat_id in settings.destination_chat_ids:
+                await db.execute(
+                    'INSERT OR IGNORE INTO destinations(chat_id,title,chat_type,enabled) VALUES(?,?,?,1)',
+                    (chat_id, str(chat_id), 'configured')
+                )
+            await db.commit()
     bot = Bot(settings.bot_token)
     dp = Dispatcher(storage=MemoryStorage())
     dp.message.register(cmd_start, CommandStart())

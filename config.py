@@ -26,6 +26,7 @@ class Settings:
         or os.getenv('ALERTS_API_TOKEN', '').strip()
     )
     admin_ids: frozenset[int] = _csv_ints(os.getenv('ADMIN_IDS', ''))
+    destination_chat_ids: frozenset[int] = _csv_ints(os.getenv('DESTINATION_CHAT_IDS', ''))
     database_path: str = os.getenv('DATABASE_PATH', 'data/trivoga.sqlite3')
     alert_state_path: str = os.getenv('ALERT_STATE_PATH', 'data/alert-state.json')
     run_duration_seconds: int = max(0, int(os.getenv('RUN_DURATION_SECONDS', '0')))
