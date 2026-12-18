@@ -26,6 +26,8 @@ class Settings:
         or os.getenv('ALERTS_API_TOKEN', '').strip()
     )
     admin_ids: frozenset[int] = _csv_ints(os.getenv('ADMIN_IDS', ''))
+    destination_chat_ids: tuple[int, ...] = tuple(sorted(_csv_ints(os.getenv('DESTINATION_CHAT_IDS', ''))))
+    alert_state_path: str = os.getenv('ALERT_STATE_PATH', 'data/alert-state.json').strip()
     database_path: str = os.getenv('DATABASE_PATH', 'data/trivoga.sqlite3')
     default_region: str = os.getenv('DEFAULT_REGION', 'pivdenne').strip()
     poll_interval_seconds: int = max(30, int(os.getenv('POLL_INTERVAL_SECONDS', '60')))
