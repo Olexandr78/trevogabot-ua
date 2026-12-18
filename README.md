@@ -31,7 +31,18 @@ Request a personal API token using the form linked from the Alerts.in.ua API doc
 
 The integration calls `GET https://api.alerts.in.ua/v1/alerts/active.json` with the `Authorization: Bearer` header. Polling is limited to at least once per minute to respect provider rate limits. Keep the token in the `ALERTS_API_KEY` secret/environment variable; never commit it. The older `ALERTS_API_TOKEN` variable remains supported as a fallback. If the key is absent, manual bot functions continue to work and automatic alert publishing stays disabled.
 
-For GitHub Actions, create a repository Actions secret named `ALERTS_API_KEY` and map it into the process environment as `ALERTS_API_KEY: ${{ secrets.ALERTS_API_KEY }}` in the workflow. A repository secret is not automatically exposed to a running Python process unless the deployment/workflow passes it through.
+## Run with GitHub Actions (free scheduled runner)
+
+The repository includes `.github/workflows/bot.yml`. Add these repository secrets under **Settings → Secrets and variables → Actions**:
+
+- `BOT_TOKEN` — Telegram bot token.
+- `ALERTS_API_KEY` — Alerts.in.ua API key.
+- `ADMIN_IDS` — numeric Telegram administrator ID (comma-separated if more than one).
+- `DESTINATION_CHAT_IDS` — optional comma-separated channel/group IDs (if configured by your deployment).
+
+The scheduled workflow starts every 15 minutes at minutes 07, 22, 37, and 52. Each run stays online for 8 minutes, checks the alert source every 2 minutes, then exits cleanly. This leaves an approximate 7-minute planned pause between runs. GitHub may start scheduled jobs late or occasionally skip them during high load, so this is not a continuous or guaranteed alert channel.
+
+The non-sensitive last alert state is saved in the GitHub Actions cache and restored by the next run, preventing every fresh runner from treating its first API response as a new baseline. The bot also supports `RUN_DURATION_SECONDS` (0 means run indefinitely) and `ALERT_STATE_PATH` (defaults to `data/alert-state.json`). Use **Actions → ТривогаBot UA → Run workflow** to start a run manually.
 
 ## Commands
 - `/start` — administrator menu.
