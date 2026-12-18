@@ -23,13 +23,15 @@ Telegram bot for supplementary public information in Pivdenne, Odesa Oblast: air
 ## Quick start
 
 1. Use Python 3.11+.
-2. Copy `.env.example` to `.env` and set `BOT_TOKEN`, `ADMIN_IDS`, and `ALERTS_API_TOKEN`.
+2. Copy `.env.example` to `.env` and set `BOT_TOKEN`, `ADMIN_IDS`, and `ALERTS_API_KEY`.
 3. Install: `python -m pip install -r requirements.txt`.
 4. Run: `python main.py`.
 
 Request a personal API token using the form linked from the Alerts.in.ua API documentation: https://devs.alerts.in.ua/contact-us/
 
-The integration calls `GET https://api.alerts.in.ua/v1/alerts/active.json` with the `Authorization: Bearer` header. Polling is limited to at least once per minute to respect provider rate limits. Keep the token in `.env`; never commit it. If the token is absent, manual bot functions continue to work and automatic alert publishing stays disabled.
+The integration calls `GET https://api.alerts.in.ua/v1/alerts/active.json` with the `Authorization: Bearer` header. Polling is limited to at least once per minute to respect provider rate limits. Keep the token in the `ALERTS_API_KEY` secret/environment variable; never commit it. The older `ALERTS_API_TOKEN` variable remains supported as a fallback. If the key is absent, manual bot functions continue to work and automatic alert publishing stays disabled.
+
+For GitHub Actions, create a repository Actions secret named `ALERTS_API_KEY` and map it into the process environment as `ALERTS_API_KEY: ${{ secrets.ALERTS_API_KEY }}` in the workflow. A repository secret is not automatically exposed to a running Python process unless the deployment/workflow passes it through.
 
 ## Commands
 - `/start` — administrator menu.

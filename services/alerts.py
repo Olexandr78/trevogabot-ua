@@ -98,7 +98,7 @@ def normalize_provider_payload(payload: dict[str, Any], *, now: datetime | None 
 
 async def fetch_odessa_snapshot(token: str, *, timeout_seconds: int = 15) -> AlertSnapshot:
     if not token.strip():
-        raise AlertSourceError("ALERTS_API_TOKEN is not configured")
+        raise AlertSourceError("ALERTS_API_KEY is not configured")
     timeout = aiohttp.ClientTimeout(total=timeout_seconds)
     headers = {"Authorization": f"Bearer {token.strip()}", "Accept": "application/json"}
     try:

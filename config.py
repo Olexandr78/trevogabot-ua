@@ -20,7 +20,11 @@ def _csv_ints(value: str) -> frozenset[int]:
 @dataclass(frozen=True)
 class Settings:
     bot_token: str = os.getenv('BOT_TOKEN', '').strip()
-    alerts_api_token: str = os.getenv('ALERTS_API_TOKEN', '').strip()
+    # ALERTS_API_KEY is the canonical secret name; keep TOKEN as a legacy fallback.
+    alerts_api_token: str = (
+        os.getenv('ALERTS_API_KEY', '').strip()
+        or os.getenv('ALERTS_API_TOKEN', '').strip()
+    )
     admin_ids: frozenset[int] = _csv_ints(os.getenv('ADMIN_IDS', ''))
     database_path: str = os.getenv('DATABASE_PATH', 'data/trivoga.sqlite3')
     default_region: str = os.getenv('DEFAULT_REGION', 'pivdenne').strip()
