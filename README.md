@@ -16,18 +16,6 @@ Telegram bot for supplementary public information in Pivdenne, Odesa Oblast: air
 - SQLite persistence, health history, basic publication statistics.
 - Electricity message formatting and outage-duration calculation for queues 3.2 and 5.1.
 
-## GitHub Actions runner
-
-The repository includes a scheduled runner at `.github/workflows/bot.yml`. It starts the bot for four minutes every five minutes and can also be started manually from the Actions tab. Scheduled starts may be delayed by GitHub.
-
-Configure these repository Actions secrets under Settings -> Secrets and variables -> Actions:
-- `BOT_TOKEN`
-- `ALERTS_API_KEY`
-- `ADMIN_IDS` (comma-separated Telegram numeric user IDs)
-- `DESTINATION_CHAT_IDS` (comma-separated channel/group chat IDs; the bot must be an administrator there)
-
-Only the small alert-state JSON file is persisted through Actions cache. The SQLite database and destinations added with `/addchat` are temporary on GitHub-hosted runners. Use `DESTINATION_CHAT_IDS` for destinations that must remain configured between runs. Manual bot commands are available only while a runner is online. The cache is best-effort and may be evicted, so after cache loss the next run stores a fresh baseline without announcing a transition. This is not continuous hosting and must not replace official alert channels.
-
 ## Not yet enabled
 - Automatic DTEK schedule retrieval. The bot does not scrape or invent schedules.
 - Destination subscriptions, complete admin settings, backups, and production deployment.

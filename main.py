@@ -1,8 +1,5 @@
 import asyncio
-import json
 import logging
-import os
-from pathlib import Path
 from datetime import datetime, timezone
 
 from aiogram import Bot, Dispatcher
@@ -29,26 +26,6 @@ def is_admin(user_id: int) -> bool:
     return user_id in settings.admin_ids
 
 
-def load_persisted_alert_state():
-    try:
-        return json.loads(Path(settings.alert_state_path).read_text(encoding='utf-8'))
-    except (FileNotFoundError, json.JSONDecodeError, OSError):
-        return None
-
-
-def save_persisted_alert_state(snapshot) -> None:
-    path = Path(settings.alert_state_path)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    payload = {
-        'state': snapshot.state_key,
-        'source_time': snapshot.source_timestamp.isoformat(),
-        'updated_at': datetime.now(timezone.utc).isoformat(),
-    }
-    temporary = path.with_suffix(path.suffix + '.tmp')
-    temporary.write_text(json.dumps(payload, ensure_ascii=False), encoding='utf-8')
-    os.replace(temporary, path)
-
-
 async def cmd_start(message: Message):
     if not is_admin(message.from_user.id):
         await message.answer('ТривогаBot UA працює. Адміністративні функції доступні лише авторизованим адміністраторам.')
@@ -60,16 +37,10 @@ async def cmd_status(message: Message):
     async with await connect() as db:
         cur = await db.execute("SELECT state, source_time, updated_at FROM source_state WHERE source_key='alerts:odesa'")
         row = await cur.fetchone()
-    if row:
-        state, source_time, updated_at = row
-    else:
-        saved = load_persisted_alert_state()
-        if not saved:
-            await message.answer('ℹ️ Статус Одеської області ще не отримано. Невідомий стан не означає відбій.')
-            return
-        state = saved.get('state', '')
-        source_time = saved.get('source_time')
-        updated_at = saved.get('updated_at', 'невідомо')
+    if not row:
+        await message.answer('ℹ️ Статус Одеської області ще не отримано. Невідомий стан не означає відбій.')
+        return
+    state, source_time, updated_at = row
     label = 'активні повідомлення про тривогу' if state.startswith('active:') else 'активних повідомлень про тривогу не знайдено'
     await message.answer(
         f'ℹ️ Одеська область: {label}.\n'
@@ -216,13 +187,9 @@ async def alert_monitor(bot: Bot):
             if not snapshot.is_fresh:
                 raise AlertSourceError('Provider snapshot is stale')
             new_state = snapshot.state_key
-            saved_state = load_persisted_alert_state()
-            previous_state = saved_state.get('state') if saved_state else None
             async with await connect() as db:
                 cur = await db.execute("SELECT state FROM source_state WHERE source_key='alerts:odesa'")
                 previous = await cur.fetchone()
-                if previous is not None:
-                    previous_state = previous['state']
                 await db.execute(
                     "INSERT INTO source_state(source_key,state,source_time,updated_at) VALUES('alerts:odesa',?,?,CURRENT_TIMESTAMP) "
                     "ON CONFLICT(source_key) DO UPDATE SET state=excluded.state,source_time=excluded.source_time,updated_at=CURRENT_TIMESTAMP",
@@ -233,26 +200,24 @@ async def alert_monitor(bot: Bot):
                     (f'{snapshot.region}; {snapshot.status}; scope={snapshot.scope}; records={snapshot.active_count}',)
                 )
                 await db.commit()
-            save_persisted_alert_state(snapshot)
-            if previous_state is None:
+            if previous is None:
                 log.info('Initial alerts.in.ua state stored; no transition announcement sent')
-            elif previous_state != new_state:
+            elif previous['state'] != new_state:
                 text = alert_message(snapshot)
                 async with await connect() as db:
                     cur = await db.execute('SELECT chat_id FROM destinations WHERE enabled=1')
-                    destinations = [row['chat_id'] for row in await cur.fetchall()]
-                destinations.extend(settings.destination_chat_ids)
-                for destination_chat_id in dict.fromkeys(destinations):
+                    destinations = await cur.fetchall()
+                for destination in destinations:
                     try:
-                        sent = await bot.send_message(destination_chat_id, text)
+                        sent = await bot.send_message(destination['chat_id'], text)
                         async with await connect() as db:
                             await db.execute(
                                 'INSERT INTO publications(admin_id,chat_id,message_id,kind,body) VALUES(?,?,?,?,?)',
-                                (0, destination_chat_id, sent.message_id, 'alert_auto', text)
+                                (0, destination['chat_id'], sent.message_id, 'alert_auto', text)
                             )
                             await db.commit()
                     except Exception:
-                        log.exception('Alert post failed for destination %s', destination_chat_id)
+                        log.exception('Alert post failed for destination %s', destination['chat_id'])
                 async with await connect() as db:
                     await db.execute(
                         'INSERT OR IGNORE INTO source_events(event_key,region,status,source_time) VALUES(?,?,?,?)',
@@ -287,23 +252,10 @@ async def main():
     dp.callback_query.register(cb_publish_to, lambda c: c.data.startswith('pub:to:'))
     dp.callback_query.register(cb_misc)
     monitor_task = asyncio.create_task(alert_monitor(bot), name='alert-monitor')
-    run_duration = max(0, int(os.getenv('RUN_DURATION_SECONDS', '0')))
-    polling_task = asyncio.create_task(dp.start_polling(bot), name='telegram-polling')
-    log.info('ТривогаBot UA started; run_duration=%s', run_duration or 'unlimited')
+    log.info('ТривогаBot UA started')
     try:
-        if run_duration:
-            try:
-                await asyncio.wait_for(asyncio.shield(polling_task), timeout=run_duration)
-            except asyncio.TimeoutError:
-                log.info('Scheduled run duration reached; stopping polling cleanly')
-                await dp.stop_polling()
-                await polling_task
-        else:
-            await polling_task
+        await dp.start_polling(bot)
     finally:
-        if not polling_task.done():
-            await dp.stop_polling()
-            await polling_task
         monitor_task.cancel()
         try:
             await monitor_task
