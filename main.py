@@ -56,7 +56,7 @@ async def cmd_start(message: Message):
     if not is_admin(message.from_user.id):
         await message.answer('ТривогаBot UA працює. Адміністративні функції доступні лише авторизованим адміністраторам.')
         return
-    await message.answer('🚨 ТривогаBot UA\\nПанель адміністратора', reply_markup=main_menu())
+    await message.answer('🚨 ТривогаBot UA\nПанель адміністратора', reply_markup=main_menu())
 
 
 async def cmd_status(message: Message):
@@ -69,10 +69,10 @@ async def cmd_status(message: Message):
     state, source_time, updated_at = row
     label = 'активні повідомлення про тривогу' if state.startswith('active:') else 'активних повідомлень про тривогу не знайдено'
     await message.answer(
-        f'ℹ️ Одеська область: {label}.\\n'
-        f'Масштаб: {state.split(":")[1]}.\\n'
-        f'Остання перевірка: {updated_at} UTC.\\n'
-        f'Час джерела: {source_time or "не вказано"}.\\n'
+        f'ℹ️ Одеська область: {label}.\n'
+        f'Масштаб: {state.split(":")[1]}.\n'
+        f'Остання перевірка: {updated_at} UTC.\n'
+        f'Час джерела: {source_time or "не вказано"}.\n'
         'Це не статус конкретно міста Південне. Для безпеки орієнтуйтеся на офіційні сповіщення.'
     )
 
@@ -169,7 +169,7 @@ async def cb_misc(callback: CallbackQuery):
         async with await connect() as db:
             cur = await db.execute('SELECT title,chat_id FROM destinations WHERE enabled=1 ORDER BY title')
             rows = await cur.fetchall()
-        await callback.message.answer('📡 Підключені призначення:\\n' + ('\\n'.join(f'• {r["title"]} — {r["chat_id"]}' for r in rows) if rows else 'Поки немає.'))
+        await callback.message.answer('📡 Підключені призначення:\n' + ('\n'.join(f'• {r["title"]} — {r["chat_id"]}' for r in rows) if rows else 'Поки немає.'))
     elif callback.data == 'power:info':
         await callback.message.answer('⚡ Графіки ДТЕК 3.2 та 5.1 поки не підключені до підтвердженого машинного джерела. Бот не публікує вигадані або застарілі графіки. Офіційна перевірка: https://www.dtek-oem.com.ua/ua/shutdowns')
     elif callback.data == 'stats':
@@ -182,7 +182,7 @@ async def cb_misc(callback: CallbackQuery):
             cur = await db.execute('SELECT component,status,details,checked_at FROM health_checks ORDER BY id DESC LIMIT 8')
             rows = await cur.fetchall()
         lines = [f'• {r["component"]}: {r["status"]} ({r["checked_at"]})' for r in rows]
-        await callback.message.answer('🩺 Стан системи:\\n' + ('\\n'.join(lines) if lines else 'Перевірки ще не виконувалися.'))
+        await callback.message.answer('🩺 Стан системи:\n' + ('\n'.join(lines) if lines else 'Перевірки ще не виконувалися.'))
     await callback.answer()
 
 
@@ -194,10 +194,10 @@ def alert_message(snapshot) -> str:
     else:
         headline = '🟠 В окремих районах або громадах Одеської області є активні повідомлення про повітряну тривогу.'
     return (
-        f'{headline}\\n\\n'
-        f'📍 Масштаб даних: {snapshot.region}. Це не підтверджує окремий статус міста Південне.\\n'
-        f'🕒 Час джерела: {snapshot.source_timestamp:%d.%m.%Y %H:%M:%S} UTC\\n'
-        'Джерело: Alerts.in.ua\\n'
+        f'{headline}\n\n'
+        f'📍 Масштаб даних: {snapshot.region}. Це не підтверджує окремий статус міста Південне.\n'
+        f'🕒 Час джерела: {snapshot.source_timestamp:%d.%m.%Y %H:%M:%S} UTC\n'
+        'Джерело: Alerts.in.ua\n'
         '⚠️ Додаткове інформаційне повідомлення. Не замінює офіційні сигнали повітряної тривоги.'
     )
 
